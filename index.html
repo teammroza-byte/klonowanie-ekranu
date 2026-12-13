@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Podgląd ekranu</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+<main id="start" class="panel">
+  <h1>Podgląd ekranu</h1>
+  <p class="hint">Otwórz tę stronę na obu urządzeniach.</p>
+  <button id="btnSend" class="big">Udostępnij mój ekran<br><small>(Chromebook)</small></button>
+  <button id="btnView" class="big alt">Oglądaj ekran<br><small>(komputer z Windows 11)</small></button>
+</main>
+
+<main id="sender" class="panel hidden">
+  <h1>Udostępnianie</h1>
+  <p>Kod połączenia:</p>
+  <div id="code" class="code">…</div>
+  <p id="sendStatus" class="hint">Łączenie z serwerem…</p>
+  <button id="btnStop" class="alt">Zatrzymaj</button>
+</main>
+
+<main id="viewer" class="panel hidden">
+  <h1>Oglądanie</h1>
+  <input id="codeInput" inputmode="numeric" maxlength="6" placeholder="Wpisz 6 cyfr">
+  <button id="btnConnect">Połącz</button>
+  <p id="viewStatus" class="hint"></p>
+</main>
+
+<div id="stage" class="hidden">
+  <video id="video" playsinline autoplay muted></video>
+  <div class="bar">
+    <button id="btnSound">🔇 Dźwięk</button>
+    <button id="btnFull">⛶ Pełny ekran</button>
+    <button id="btnLeave">✕</button>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
