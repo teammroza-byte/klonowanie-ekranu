@@ -5,7 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Podgląd ekranu</title>
-<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#111111">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20512%20512%22%3E%3Crect%20width%3D%22512%22%20height%3D%22512%22%20rx%3D%2296%22%20fill%3D%22%233b82f6%22/%3E%3Crect%20x%3D%2296%22%20y%3D%22130%22%20width%3D%22320%22%20height%3D%22200%22%20rx%3D%2220%22%20fill%3D%22%23fff%22/%3E%3Crect%20x%3D%22216%22%20y%3D%22340%22%20width%3D%2280%22%20height%3D%2230%22%20fill%3D%22%23fff%22/%3E%3Crect%20x%3D%22170%22%20y%3D%22370%22%20width%3D%22172%22%20height%3D%2222%22%20rx%3D%2211%22%20fill%3D%22%23fff%22/%3E%3Ccircle%20cx%3D%22256%22%20cy%3D%22230%22%20r%3D%2244%22%20fill%3D%22%233b82f6%22/%3E%3C/svg%3E">
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #111; color: #eee;
+  font-family: system-ui, -apple-system, sans-serif; }
+.panel { max-width: 420px; margin: 0 auto; padding: 32px 20px; display: flex;
+  flex-direction: column; gap: 14px; text-align: center; }
+h1 { margin: 0 0 8px; font-size: 1.6rem; }
+.hint { color: #999; font-size: .95rem; }
+button { font: inherit; padding: 12px 16px; border: 0; border-radius: 12px;
+  background: #3b82f6; color: #fff; cursor: pointer; }
+button.alt { background: #333; }
+button.big { padding: 22px; font-size: 1.15rem; }
+button small { opacity: .75; font-size: .8rem; }
+input { font-size: 2rem; text-align: center; letter-spacing: .3em; padding: 12px;
+  border-radius: 12px; border: 1px solid #444; background: #1d1d1d; color: #fff; }
+.code { font-size: 3rem; font-weight: 700; letter-spacing: .25em; }
+.hidden { display: none !important; }
+#stage { position: fixed; inset: 0; background: #000; }
+#stage video { width: 100%; height: 100%; object-fit: contain; }
+.bar { position: absolute; left: 0; right: 0; bottom: env(safe-area-inset-bottom, 0);
+  display: flex; gap: 8px; justify-content: center; padding: 10px; opacity: .85; }
+</style>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -13,6 +37,7 @@
   <h1>Podgląd ekranu</h1>
   <p class="hint">Otwórz tę stronę na obu urządzeniach.</p>
   <button id="btnSend" class="big">Udostępnij mój ekran<br><small>(Chromebook)</small></button>
+  <button id="btnInstall" class="hidden">⬇ Zainstaluj jako aplikację</button>
   <button id="btnView" class="big alt">Oglądaj ekran<br><small>(komputer z Windows 11)</small></button>
 </main>
 
@@ -39,6 +64,119 @@
     <button id="btnLeave">✕</button>
   </div>
 </div>
-<script src="app.js"></script>
+<script>
+// Podgląd ekranu: nadawca (Chromebook) udostępnia ekran przez WebRTC,
+// odbiorca (dowolna przeglądarka, np. Windows 11) ogląda. Sygnalizacja przez darmowy serwer PeerJS.
+const PREFIX = 'podglad-ekranu-';
+const $ = (id) => document.getElementById(id);
+const show = (id) => {
+  ['start', 'sender', 'viewer'].forEach((p) => $(p).classList.toggle('hidden', p !== id));
+  $('stage').classList.add('hidden');
+};
+let peer = null, stream = null;
+
+function reset() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  if (peer) peer.destroy();
+  peer = stream = null;
+  $('video').srcObject = null;
+  show('start');
+}
+
+// ---------- NADAWCA ----------
+$('btnSend').onclick = async () => {
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    alert('Ta przeglądarka nie umie udostępniać ekranu. Użyj Chrome na Chromebooku lub komputerze.');
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 30 } },
+      audio: true,            // dźwięk karty / systemu, jeśli Chrome na to pozwoli
+      systemAudio: 'include',
+    });
+  } catch { return; }       // użytkownik anulował wybór
+  show('sender');
+  stream.getVideoTracks()[0].onended = reset;  // „Zatrzymaj udostępnianie” w Chrome
+
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  peer = new Peer(PREFIX + code);
+  peer.on('open', () => {
+    $('code').textContent = code;
+    $('sendStatus').textContent = 'Wpisz ten kod na komputerze z Windows. Czekam na widzów…';
+  });
+  peer.on('connection', (conn) => {
+    // widz dał znać, że chce oglądać: dzwonimy do niego ze strumieniem ekranu
+    conn.on('open', () => {
+      const call = peer.call(conn.peer, stream);
+      $('sendStatus').textContent = 'Ktoś ogląda Twój ekran.';
+      call.on('close', () => { $('sendStatus').textContent = 'Widz się rozłączył. Kod nadal działa.'; });
+    });
+  });
+  peer.on('error', (e) => {
+    if (e.type === 'unavailable-id') { reset(); $('btnSend').click(); return; } // kod zajęty, losuj nowy
+    $('sendStatus').textContent = 'Błąd: ' + e.type;
+  });
+};
+$('btnStop').onclick = reset;
+
+// ---------- ODBIORCA ----------
+$('btnView').onclick = () => { show('viewer'); $('codeInput').focus(); };
+$('btnConnect').onclick = () => {
+  const code = $('codeInput').value.trim();
+  if (!/^\d{6}$/.test(code)) { $('viewStatus').textContent = 'Kod ma 6 cyfr.'; return; }
+  $('viewStatus').textContent = 'Łączenie…';
+  if (peer) peer.destroy();
+  peer = new Peer();
+  peer.on('open', () => {
+    const conn = peer.connect(PREFIX + code);
+    conn.on('error', () => { $('viewStatus').textContent = 'Nie udało się połączyć.'; });
+  });
+  peer.on('call', (call) => {
+    call.answer();
+    call.on('stream', (remote) => {
+      const v = $('video');
+      v.srcObject = remote;
+      v.muted = true;
+      v.play().catch(() => {});
+      $('stage').classList.remove('hidden');
+    });
+    call.on('close', () => { reset(); alert('Udostępnianie zakończone.'); });
+  });
+  peer.on('error', (e) => {
+    $('viewStatus').textContent = e.type === 'peer-unavailable'
+      ? 'Nie ma takiego kodu. Sprawdź cyfry na Chromebooku.'
+      : 'Błąd: ' + e.type;
+  });
+};
+$('codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnConnect').click(); });
+
+$('btnSound').onclick = () => {
+  const v = $('video');
+  v.muted = !v.muted;
+  $('btnSound').textContent = v.muted ? '🔇 Dźwięk' : '🔊 Dźwięk';
+};
+$('btnFull').onclick = () => {
+  const v = $('video');
+  if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();       // iPhone
+  else if (v.requestFullscreen) v.requestFullscreen();
+};
+$('btnLeave').onclick = reset;
+
+// ---------- INSTALACJA JAKO APLIKACJA (PWA) ----------
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); installEvt = e; $('btnInstall').classList.remove('hidden');
+});
+$('btnInstall').onclick = async () => {
+  if (!installEvt) return;
+  installEvt.prompt(); await installEvt.userChoice;
+  installEvt = null; $('btnInstall').classList.add('hidden');
+};
+window.addEventListener('appinstalled', () => $('btnInstall').classList.add('hidden'));
+
+// Ostrzeżenie przed przypadkowym zamknięciem okna podczas udostępniania
+window.addEventListener('beforeunload', (e) => { if (stream) { e.preventDefault(); e.returnValue = ''; } });
+</script>
 </body>
 </html>
